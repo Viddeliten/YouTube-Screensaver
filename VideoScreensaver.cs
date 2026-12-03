@@ -43,7 +43,13 @@ static class Program
             if (long.TryParse(h.Trim(), out hwnd)) Preview(new IntPtr(hwnd));
             return 0;
         }
-        if (mode == "/s" || mode == "-s") { Run(); return 0; }
+        if (mode == "/s" || mode == "-s")
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            AppDomain.CurrentDomain.UnhandledException += delegate { BailOut(); };
+            Run();
+            return 0;
+        }
 
         Application.EnableVisualStyles();
         Application.Run(new SettingsForm());
@@ -97,9 +103,21 @@ static class Program
         var ctx = new ApplicationContext();
         foreach (var screen in Screen.AllScreens)
             new SaverForm(source, screen.Bounds).Show();
-        new InputWatcher(delegate { ctx.ExitThread(); }).Start();
+        // Kept in a static field: if the watcher were garbage collected, Windows would call
+        // into freed hook code on the next mouse move and the screensaver would crash and freeze.
+        watcher = new InputWatcher(delegate { ctx.ExitThread(); });
+        watcher.Start();
         Application.Run(ctx);
         MpvRunner.StopAll();
+    }
+
+    static InputWatcher watcher;
+
+    // Safety net: whatever goes wrong, never leave frozen fullscreen windows behind.
+    static void BailOut()
+    {
+        try { MpvRunner.StopAll(); } catch { }
+        Environment.Exit(1);
     }
 
     // Small preview in the Screen Saver Settings dialog: mpv draws straight into the dialog's box.
